@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Flip & Match AR</title>
+    <!-- Dependencies -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tween.js/18.6.4/tween.umd.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+    
+    <style>
+        :root { --primary: #6366f1; --bg: #030712; }
+        body { margin: 0; overflow: hidden; background: var(--bg); font-family: 'Plus Jakarta Sans', sans-serif; color: white; user-select: none; }
+        #video-container { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -2; object-fit: cover; transform: scaleX(-1); display: none; }
+        
+        .screen-overlay {
+            position: fixed; inset: 0; display: flex; flex-direction: column;
+            align-items: center; justify-content: center; z-index: 50;
+            background: linear-gradient(135deg, #0f172a 0%, #020617 100%);
+            transition: all 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .screen-overlay.hidden { opacity: 0; pointer-events: none; transform: scale(1.1); }
+        
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.03);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+        }
+        
+        .btn-modern {
+            background: white; color: black; padding: 18px 40px; border-radius: 20px;
+            font-weight: 800; text-transform: uppercase; letter-spacing: 1px;
+            transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1); cursor: pointer;
+        }
+        .btn-modern:hover { transform: translateY(-5px); box-shadow: 0 15px 30px rgba(99, 102, 241, 0.4); }
+
+        .category-card {
+            background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 24px; padding: 20px; width: 140px; text-align: center;
+            cursor: pointer; transition: all 0.3s;
+        }
+        .category-card:hover { background: rgba(99, 102, 241, 0.2); border-color: #6366f1; transform: translateY(-8px); }
+
+        #cursor {
+            position: fixed; width: 50px; height: 50px; border: 2px solid rgba(255,255,255,0.8);
+            border-radius: 50%; margin-left: -25px; margin-top: -25px; pointer-events: none;
+            z-index: 100; display: none; transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        
+        #toast {
+            position: fixed; bottom: 40px; right: 24px; padding: 16px 28px; border-radius: 20px;
+            font-weight: 800; text-transform: uppercase; z-index: 60; transform: translateY(200%);
+            transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            display: flex; align-items: center; gap: 12px;
+        }
+        #toast.visible { transform: translateY(0); }
+        @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+        .animate-shake { animation: shake 0.2s ease-in-out 0s 2; }
+        
+        .btn-back {
+            pointer-events: auto;
+            background: rgba(255,255,255,0.1);
+            border: 1px solid rgba(255,255,255,0.2);
+            color: white; padding: 8px 16px; border-radius: 12px;
+            font-size: 12px; font-weight: 700; transition: all 0.2s;
+        }
+        .btn-back:hover { background: rgba(255,255,255,0.2); }
+
+        #winner-overlay {
+            position: fixed; inset: 0; z-index: 1000;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            background: rgba(0,0,0,0.85); opacity: 0; pointer-events: none;
+            transition: opacity 0.5s;
+        }
+        #winner-overlay.visible { opacity: 1; pointer-events: auto; }
+        .winner-text {
+            font-size: 5rem; font-weight: 900; color: #f59e0b;
+            text-shadow: 0 0 40px rgba(245, 158, 11, 0.8);
+            transform: scale(0.5); transition: transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        #winner-overlay.visible .winner-text { transform: scale(1); }
+    </style>
+</head>
+<body>
+
+    <video id="video-container" autoplay playsinline></video>
+    <div id="cursor"></div>
+
+    <div id="screen-main" class="screen-overlay">
+        <h1 class="text-5xl font-extrabold tracking-tighter text-center mb-2">FLIP & MATCH</h1>
+        <p class="text-indigo-400 font-semibold tracking-widest mb-12 uppercase">AR Vision Pro</p>
+        <button id="btn-start" onclick="showScreen('screen-how')" class="btn-modern">Start App</button>
+    </div>
+
+    <div id="screen-how" class="screen-overlay hidden">
+        <div class="glass-panel p-8 rounded-[40px] max-w-sm w-[90%] flex flex-col items-center">
+            <h2 class="text-2xl font-black mb-8 text-indigo-300">TUTORIAL</h2>
+            <div class="space-y-6 w-full mb-10">
+                <div class="flex items-center gap-4">
+                    <div class="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center">☝️</div>
+                    <p class="text-xs"><b>Point</b> at a card</p>
+                </div>
+                <div class="flex items-center gap-4">
+                    <div class="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center">✊</div>
+                    <p class="text-xs"><b>Fist</b> to Lock target</p>
+                </div>
+                <div class="flex items-center gap-4">
+                    <div class="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center">✌️</div>
+                    <p class="text-xs"><b>Open hand</b> to Flip</p>
+                </div>
+            </div>
+            <button onclick="showScreen('screen-select')" class="btn-modern w-full">Got it</button>
+        </div>
+    </div>
+
+    <div id="screen-select" class="screen-overlay hidden">
+        <h2 class="text-3xl font-black mb-10">CHOOSE THEME</h2>
+        <div class="grid grid-cols-2 gap-4">
+            <div onclick="startGame('numbers')" class="category-card">
+                <div class="text-4xl mb-2">🔢</div>
+                <div class="font-bold">Sequence</div>
+            </div>
+            <div onclick="startGame('fruits')" class="category-card">
+                <div class="text-4xl mb-2">🍎</div>
+                <div class="font-bold">Fruits</div>
+            </div>
+            <div onclick="startGame('balls')" class="category-card">
+                <div class="text-4xl mb-2">⚽</div>
+                <div class="font-bold">Sports</div>
+            </div>
+            <div onclick="startGame('shapes')" class="category-card">
+                <div class="text-4xl mb-2">📐</div>
+                <div class="font-bold">Shapes</div>
+            </div>
+        </div>
+    </div>
+
+    <div id="winner-overlay">
+        <div class="winner-text">WINNER!</div>
+        <p class="text-white font-bold tracking-[0.5em] mt-4 opacity-70">RE-SHUFFLING...</p>
+    </div>
+
+    <div id="game-hud" class="hidden fixed inset-0 z-10 pointer-events-none">
+        <div class="absolute top-10 left-6 right-6 flex justify-between items-start">
+            <div class="glass-panel p-4 rounded-2xl border-l-4 border-indigo-500">
+                <p id="hud-label" class="text-[10px] uppercase text-indigo-300">Target</p>
+                <p id="target-display" class="text-3xl font-black">1</p>
+            </div>
+            
+            <div class="flex flex-col items-end gap-3">
+                <button onclick="exitToMenu()" class="btn-back">EXIT TO MENU</button>
+                <div id="gesture-hud" class="glass-panel px-4 py-2 rounded-full flex items-center gap-3">
+                    <div id="indicator-dot" class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></div>
+                    <span id="gesture-text" class="text-[10px] font-bold uppercase">Ready</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast" class="glass-panel text-white">
+        <span id="toast-icon">⚠️</span><span id="toast-text">...</span>
+    </div>
+
+    <script>
+        const categories = {
+            numbers: ["1","2","3","4","5","6","7","8","9","10"],
+            fruits: ["🍎","🍎","🍌","🍌","🍇","🍇","🍓","🍓","🍍","🍍"],
+            balls: ["⚽","⚽","🏀","🏀","🎾","🎾","🏈","🏈","🎱","🎱"],
+            shapes: ["▲","▲","■","■","⬢","⬢","★","★","◆","◆"]
+        };
+
+        let currentTheme = 'numbers';
+        let scene, camera, renderer, raycaster;
+        let cards = [];
+        let particles = null;
+        let nextIndex = 0;
+        let firstCard = null;
+        let matchedCount = 0;
+        let isFistMode = false;
+        let cooldown = false;
+        let currentSelection = null;
+        let gameActive = false;
+        let cameraStarted = false;
+
+        const videoElement = document.getElementById('video-container');
+        const cursor = document.getElementById('cursor');
+        const targetDisplay = document.getElementById('target-display');
+        const hudLabel = document.getElementById('hud-label');
+        const toast = document.getElementById('toast');
+        const gestureText = document.getElementById('gesture-text');
+        const indicator = document.getElementById('indicator-dot');
+        const winnerOverlay = document.getElementById('winner-overlay');
+
+        function showScreen(id) {
+            document.querySelectorAll('.screen-overlay').forEach(s => s.classList.add('hidden'));
+            const t = document.getElementById(id);
+            if (t) t.classList.remove('hidden');
+        }
+
+        async function startGame(mode) {
+            currentTheme = mode;
+            resetGameStates();
+            
+            // Hide all overlays immediately
+            document.querySelectorAll('.screen-overlay').forEach(s => s.classList.add('hidden'));
+            document.getElementById('game-hud').classList.remove('hidden');
+            videoElement.style.display = 'block';
+            winnerOverlay.classList.remove('visible');
+            
+            gameActive = true;
+            
+            if (!cameraStarted) {
+                try {
+                    await cameraFeed.start();
+                    cameraStarted = true;
+                } catch (e) {
+                    console.error("Camera access denied", e);
+                    return;
+                }
+            }
+            
+            initEngine();
+            animate();
+        }
+
+        function resetGameStates() {
+            nextIndex = 0; matchedCount = 0; firstCard = null; cooldown = false;
+            if (currentTheme === 'numbers') {
+                hudLabel.innerText = "Next Number";
+                targetDisplay.innerText = "1";
+            } else {
+                hudLabel.innerText = "Mode";
+                targetDisplay.innerText = "Pair Up";
+            }
+        }
+
+        function exitToMenu() {
+            gameActive = false;
+            document.getElementById('game-hud').classList.add('hidden');
+            winnerOverlay.classList.remove('visible');
+            showScreen('screen-select');
+            if (scene) {
+                cards.forEach(c => scene.remove(c));
+                cards = [];
+            }
+        }
+
+        // --- HAND TRACKING ---
+        const hands = new Hands({ locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}` });
+        hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.8, minTrackingConfidence: 0.8 });
+        hands.onResults(results => {
+            if (!gameActive) return;
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const landmarks = results.multiHandLandmarks[0];
+                const indexTip = landmarks[8];
+                const x = (1 - indexTip.x) * window.innerWidth;
+                const y = indexTip.y * window.innerHeight;
+                
+                cursor.style.display = 'block';
+                cursor.style.left = `${x}px`;
+                cursor.style.top = `${y}px`;
+
+                const indexExtended = indexTip.y < landmarks[6].y;
+                const fistClosed = landmarks[12].y > landmarks[9].y && landmarks[16].y > landmarks[13].y;
+
+                if (!indexExtended && fistClosed) {
+                    if (!isFistMode) { isFistMode = true; updateCursor("#ef4444", 0.7, "Locked"); }
+                } else if (indexExtended && isFistMode) {
+                    isFistMode = false; updateCursor("#10b981", 1.4, "Flip!");
+                    handleFlip();
+                } else if (!isFistMode) {
+                    updateCursor("#6366f1", 1, "Pointing");
+                }
+                updateHitTest((1 - indexTip.x) * 2 - 1, -(indexTip.y * 2 - 1));
+            } else {
+                cursor.style.display = 'none';
+                isFistMode = false;
+            }
+        });
+
+        const cameraFeed = new Camera(videoElement, {
+            onFrame: async () => { if(gameActive) await hands.send({ image: videoElement }); },
+            width: 1280, height: 720
+        });
+
+        function updateCursor(col, scale, txt) {
+            cursor.style.borderColor = col;
+            cursor.style.transform = `scale(${scale})`;
+            gestureText.innerText = txt;
+            indicator.style.backgroundColor = col;
+        }
+
+        // --- 3D ENGINE ---
+        function initEngine() {
+            if (!scene) {
+                scene = new THREE.Scene();
+                camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+                renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                document.body.appendChild(renderer.domElement);
+                raycaster = new THREE.Raycaster();
+                camera.position.z = 7.5;
+                scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+                const p = new THREE.PointLight(0xffffff, 1.2); p.position.set(0,5,10); scene.add(p);
+            } else {
+                cards.forEach(c => scene.remove(c));
+                cards = [];
+                if(particles) { scene.remove(particles); particles = null; }
+            }
+            spawnCards();
+        }
+
+        function spawnCards() {
+            const items = [...categories[currentTheme]].sort(() => Math.random() - 0.5);
+            const geo = new THREE.BoxGeometry(1.4, 2.0, 0.1);
+            items.forEach((val, i) => {
+                const col = i % 4, row = Math.floor(i / 4);
+                const mats = [
+                    new THREE.MeshStandardMaterial({color: 0x333333}), new THREE.MeshStandardMaterial({color: 0x333333}),
+                    new THREE.MeshStandardMaterial({color: 0x333333}), new THREE.MeshStandardMaterial({color: 0x333333}),
+                    new THREE.MeshStandardMaterial({map: drawTex(val, true)}),
+                    new THREE.MeshStandardMaterial({map: drawTex("?", false)})
+                ];
+                const card = new THREE.Mesh(geo, mats);
+                card.position.set((col - 1.5) * 1.8, (1 - row) * 2.4, 0);
+                card.rotation.y = Math.PI;
+                card.userData = { val, flipped: false, oy: card.position.y };
+                scene.add(card);
+                cards.push(card);
+            });
+        }
+
+        function drawTex(val, front) {
+            const c = document.createElement('canvas'); c.width = 256; c.height = 384;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = front ? '#ffffff' : '#1e1b4b'; ctx.fillRect(0,0,256,384);
+            ctx.strokeStyle = front ? '#6366f1' : '#f59e0b'; ctx.lineWidth = 20; ctx.strokeRect(10,10,236,364);
+            ctx.fillStyle = front ? '#312e81' : '#f59e0b'; ctx.font = 'bold 120px sans-serif';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(val, 128, 192);
+            return new THREE.CanvasTexture(c);
+        }
+
+        function updateHitTest(x, y) {
+            raycaster.setFromCamera({ x, y }, camera);
+            const hits = raycaster.intersectObjects(cards);
+            cards.forEach(c => { if(!c.userData.flipped) c.scale.set(1,1,1); });
+            if (hits.length > 0) {
+                currentSelection = hits[0].object;
+                if (!currentSelection.userData.flipped) currentSelection.scale.set(1.1, 1.1, 1.1);
+            } else currentSelection = null;
+        }
+
+        function handleFlip() {
+            if (cooldown || !currentSelection || currentSelection.userData.flipped) return;
+            const c = currentSelection;
+            flipCard(c, 0);
+            
+            if (currentTheme === 'numbers') {
+                if (c.userData.val === categories.numbers[nextIndex]) {
+                    nextIndex++;
+                    if (nextIndex === 10) triggerWin();
+                    else targetDisplay.innerText = categories.numbers[nextIndex];
+                } else {
+                    showToast("Wrong Order", "⚠️", "text-red-400");
+                    cooldown = true;
+                    setTimeout(resetBoard, 1200);
+                }
+            } else {
+                if (!firstCard) { firstCard = c; }
+                else {
+                    if (firstCard.userData.val === c.userData.val) {
+                        firstCard = null;
+                        matchedCount += 2;
+                        if (matchedCount === 10) triggerWin();
+                    } else {
+                        cooldown = true;
+                        showToast("No Match", "❌", "text-red-400");
+                        setTimeout(() => {
+                            flipCard(firstCard, Math.PI);
+                            flipCard(c, Math.PI);
+                            firstCard = null;
+                            cooldown = false;
+                        }, 1000);
+                    }
+                }
+            }
+        }
+
+        function triggerWin() {
+            cooldown = true;
+            winnerOverlay.classList.add('visible');
+            createConfetti();
+            setTimeout(() => {
+                winnerOverlay.classList.remove('visible');
+                startGame(currentTheme);
+            }, 4000);
+        }
+
+        function createConfetti() {
+            const count = 250;
+            const geo = new THREE.BufferGeometry();
+            const pos = new Float32Array(count * 3);
+            const colors = new Float32Array(count * 3);
+            const velocity = [];
+
+            for(let i=0; i<count; i++) {
+                pos[i*3] = 0; pos[i*3+1] = 0; pos[i*3+2] = 2;
+                colors[i*3] = Math.random(); colors[i*3+1] = Math.random(); colors[i*3+2] = Math.random();
+                velocity.push({ 
+                    x: (Math.random() - 0.5) * 0.3, 
+                    y: Math.random() * 0.4, 
+                    z: (Math.random() - 0.5) * 0.3 
+                });
+            }
+
+            geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+            geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+            const mat = new THREE.PointsMaterial({ size: 0.18, vertexColors: true });
+            particles = new THREE.Points(geo, mat);
+            particles.userData = { velocity };
+            scene.add(particles);
+        }
+
+        function flipCard(card, targetY) {
+            new TWEEN.Tween(card.rotation).to({ y: targetY }, 500).easing(TWEEN.Easing.Back.Out).start();
+            card.userData.flipped = (targetY === 0);
+        }
+
+        function resetBoard() {
+            cards.forEach(c => flipCard(c, Math.PI));
+            nextIndex = 0; targetDisplay.innerText = "1";
+            cooldown = false;
+        }
+
+        function showToast(txt, icon, cls) {
+            document.getElementById('toast-text').innerText = txt;
+            document.getElementById('toast-icon').innerText = icon;
+            toast.className = `glass-panel ${cls} visible animate-shake`;
+            setTimeout(() => toast.classList.remove('visible'), 2000);
+        }
+
+        function animate(time) {
+            if (!gameActive) return;
+            requestAnimationFrame(animate);
+            TWEEN.update(time);
+            
+            cards.forEach((c, i) => { if(!c.userData.flipped) c.position.y = c.userData.oy + Math.sin(time * 0.002 + i) * 0.1; });
+            
+            if (particles) {
+                const posArr = particles.geometry.attributes.position.array;
+                const vels = particles.userData.velocity;
+                for(let i=0; i<vels.length; i++) {
+                    posArr[i*3] += vels[i].x;
+                    posArr[i*3+1] += vels[i].y;
+                    posArr[i*3+2] += vels[i].z;
+                    vels[i].y -= 0.008; // Gravity
+                }
+                particles.geometry.attributes.position.needsUpdate = true;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            if(!camera) return;
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
